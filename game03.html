@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NEON NEXUS | Cyberpunk Board Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Rajdhani:wght@300;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --neon-cyan: #00f3ff;
+            --neon-pink: #ff00ff;
+            --neon-purple: #bc13fe;
+            --neon-green: #39ff14;
+            --neon-red: #ff3131;
+            --bg-dark: #050505;
+            --glass-bg: rgba(20, 20, 25, 0.7);
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: white;
+            font-family: 'Rajdhani', sans-serif;
+            overflow: hidden;
+            margin: 0;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .font-orbitron { font-family: 'Orbitron', sans-serif; }
+
+        /* Background Canvas */
+        #bg-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: -1;
+            filter: blur(1px);
+        }
+
+        /* Glassmorphism */
+        .glass-panel {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.8);
+        }
+
+        .neon-border-cyan { border: 2px solid var(--neon-cyan); box-shadow: 0 0 10px var(--neon-cyan); }
+        .neon-text-pink { color: var(--neon-pink); text-shadow: 0 0 5px var(--neon-pink); }
+        .neon-glow-red { box-shadow: 0 0 15px var(--neon-red); }
+
+        /* Game Board Grid */
+        #board {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            grid-template-rows: repeat(10, 1fr);
+            gap: 4px;
+            width: min(90vw, 600px);
+            height: min(90vw, 600px);
+            perspective: 1000px;
+        }
+
+        .cell {
+            position: relative;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7rem;
+            transition: all 0.3s ease;
+        }
+
+        .cell.active-tile {
+            background: rgba(0, 243, 255, 0.05);
+            border-color: var(--neon-cyan);
+        }
+
+        /* Player Pawn */
+        .pawn {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            position: absolute;
+            z-index: 50;
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            box-shadow: 0 0 15px currentColor;
+            border: 2px solid white;
+        }
+
+        /* Animations */
+        @keyframes glitch {
+            0% { transform: translate(0) }
+            20% { transform: translate(-2px, 2px) }
+            40% { transform: translate(-2px, -2px) }
+            60% { transform: translate(2px, 2px) }
+            80% { transform: translate(2px, -2px) }
+            100% { transform: translate(0) }
+        }
+
+        .glitch-text:hover {
+            animation: glitch 0.3s infinite;
+            color: var(--neon-cyan);
+        }
+
+        .dice-roll {
+            animation: dice-shake 0.1s infinite;
+        }
+
+        @keyframes dice-shake {
+            0% { transform: rotate(0deg) scale(1.1); }
+            50% { transform: rotate(10deg) scale(1.2); }
+            100% { transform: rotate(-10deg) scale(1.1); }
+        }
+
+        /* Responsive UI */
+        .player-card {
+            transition: transform 0.3s, border-color 0.3s;
+            opacity: 0.6;
+        }
+        .player-card.active {
+            opacity: 1;
+            transform: scale(1.05);
+            border-color: var(--neon-cyan);
+            background: rgba(0, 243, 255, 0.1);
+        }
+
+        #toast-container {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 9999;
+            pointer-events: none;
+        }
+
+        .toast {
+            background: rgba(0, 0, 0, 0.9);
+            border-left: 4px solid var(--neon-cyan);
+            padding: 12px 24px;
+            margin-bottom: 10px;
+            border-radius: 4px;
+            animation: slide-in 0.3s ease-out forwards;
+        }
+
+        @keyframes slide-in {
+            from { transform: translateY(-50px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        .frozen {
+            filter: grayscale(1) contrast(1.5);
+            border-color: #7dd3fc !important;
+        }
+        
+        .screen { display: none; }
+        .screen.active { display: flex; }
+    </style>
+</head>
+<body>
+
+    <canvas id="bg-canvas"></canvas>
+    <div id="toast-container"></div>
+
+    <!-- MAIN MENU -->
+    <div id="menu-screen" class="screen active fixed inset-0 flex-col items-center justify-center z-50">
+        <h1 class="font-orbitron text-6xl md:text-8xl font-black mb-12 tracking-tighter text-white">
+            NEON<span class="text-[var(--neon-pink)]">NEXUS</span>
+        </h1>
+        
+        <div class="flex flex-col gap-4 w-64">
+            <button onclick="startGame('bot')" class="glass-panel py-4 px-8 font-orbitron text-xl hover:bg-[var(--neon-cyan)] hover:text-black transition-all border border-[var(--neon-cyan)] rounded-sm glitch-text">
+                VS BOT
+            </button>
+            <button onclick="startGame(2)" class="glass-panel py-4 px-8 font-orbitron text-xl hover:bg-[var(--neon-pink)] hover:text-black transition-all border border-[var(--neon-pink)] rounded-sm glitch-text">
+                2 PLAYERS
+            </button>
+            <button onclick="startGame(4)" class="glass-panel py-4 px-8 font-orbitron text-xl hover:bg-[var(--neon-purple)] hover:text-black transition-all border border-[var(--neon-purple)] rounded-sm glitch-text">
+                4 PLAYERS
+            </button>
+        </div>
+
+        <p class="mt-12 text-sm opacity-50 uppercase tracking-widest">System Online // Grid Ready</p>
+    </div>
+
+    <!-- GAME SCREEN -->
+    <div id="game-screen" class="screen fixed inset-0 flex flex-col md:flex-row items-center justify-center p-4 gap-8">
+        <div class="hidden md:flex flex-col gap-4 w-48" id="players-left"></div>
+        <div class="relative flex flex-col items-center">
+            <div id="board-container" class="relative glass-panel p-2 rounded-lg border border-white/10">
+                <div id="board"></div>
+                <div id="pawns-layer" class="absolute inset-0 pointer-events-none"></div>
+            </div>
+            <div id="mobile-controls" class="flex md:hidden mt-4 gap-2 w-full overflow-x-auto pb-2"></div>
+        </div>
+        <div class="hidden md:flex flex-col gap-4 w-48" id="players-right">
+            <div id="players-right-list" class="flex flex-col gap-4"></div>
+            <button onclick="location.reload()" class="mt-auto glass-panel p-2 text-xs opacity-50 hover:opacity-100 transition-all uppercase tracking-widest border border-white/20">
+                Abort Mission
+            </button>
+        </div>
+    </div>
+
+    <!-- WIN SCREEN -->
+    <div id="win-screen" class="screen fixed inset-0 flex-col items-center justify-center z-[100] bg-black/90">
+        <h2 class="font-orbitron text-4xl text-[var(--neon-cyan)] mb-2 text-center">NEON CHAMPION</h2>
+        <h1 id="winner-name" class="font-orbitron text-5xl md:text-7xl text-white mb-8 text-center uppercase tracking-tighter">PLAYER 1</h1>
+        <button onclick="location.reload()" class="glass-panel py-4 px-12 font-orbitron text-2xl hover:bg-white hover:text-black transition-all border-white rounded-full">
+            REBOOT SYSTEM
+        </button>
+    </div>
+
+    <script>
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            switch(type) {
+                case 'roll':
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(100, now);
+                    osc.frequency.exponentialRampToValueAtTime(40, now + 0.1);
+                    gain.gain.setValueAtTime(0.1, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                    osc.start(); osc.stop(now + 0.1);
+                    break;
+                case 'step':
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(440, now);
+                    osc.frequency.exponentialRampToValueAtTime(880, now + 0.05);
+                    gain.gain.setValueAtTime(0.05, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+                    osc.start(); osc.stop(now + 0.05);
+                    break;
+                case 'unlock':
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(200, now);
+                    osc.frequency.linearRampToValueAtTime(800, now + 0.3);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                    osc.start(); osc.stop(now + 0.3);
+                    break;
+                case 'trap':
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(100, now);
+                    osc.frequency.linearRampToValueAtTime(20, now + 0.5);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                    osc.start(); osc.stop(now + 0.5);
+                    break;
+                case 'portal':
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(1000, now);
+                    osc.frequency.exponentialRampToValueAtTime(50, now + 0.8);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.8);
+                    osc.start(); osc.stop(now + 0.8);
+                    break;
+            }
+        }
+
+        const canvas = document.getElementById('bg-canvas');
+        const ctx = canvas.getContext('2d');
+        let particles = [];
+
+        function initParticles() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            particles = [];
+            for(let i = 0; i < 60; i++) {
+                particles.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height,
+                    size: Math.random() * 2 + 1,
+                    speedX: (Math.random() - 0.5) * 0.5,
+                    speedY: (Math.random() - 0.5) * 0.5,
+                    color: Math.random() > 0.5 ? '#00f3ff' : '#ff00ff'
+                });
+            }
+        }
+
+        function animateParticles() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            particles.forEach(p => {
+                p.x += p.speedX; p.y += p.speedY;
+                if(p.x < 0 || p.x > canvas.width) p.speedX *= -1;
+                if(p.y < 0 || p.y > canvas.height) p.speedY *= -1;
+                ctx.fillStyle = p.color;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+            });
+            requestAnimationFrame(animateParticles);
+        }
+        window.addEventListener('resize', () => { initParticles(); updatePawnPositions(); });
+        initParticles(); animateParticles();
+
+        const TILE_TYPES = {
+            NORMAL: { icon: '', color: 'rgba(255,255,255,0.03)' },
+            PORTAL: { icon: '🌀', color: 'rgba(188, 19, 254, 0.1)' },
+            TRAP: { icon: '⚠️', color: 'rgba(255, 49, 49, 0.1)' },
+            LOCK: { icon: '🔒', color: 'rgba(255, 255, 255, 0.1)' },
+            BOOST: { icon: '⚡', color: 'rgba(57, 255, 20, 0.1)' },
+            MYSTERY: { icon: '❓', color: 'rgba(0, 243, 255, 0.1)' },
+            LIFELINE: { icon: '🛡️', color: 'rgba(0, 243, 255, 0.15)' }
+        };
+
+        let gameState = {
+            players: [],
+            currentPlayerIndex: 0,
+            board: [],
+            isMoving: false,
+            gameMode: '2'
+        };
+
+        function showToast(msg, color = 'var(--neon-cyan)') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'toast font-orbitron text-sm';
+            toast.style.borderLeftColor = color;
+            toast.innerText = msg;
+            container.appendChild(toast);
+            setTimeout(() => toast.remove(), 3000);
+        }
+
+        function createBoard() {
+            const boardEl = document.getElementById('board');
+            boardEl.innerHTML = '';
+            gameState.board = [];
+            for (let r = 9; r >= 0; r--) {
+                const isEven = r % 2 === 0;
+                for (let c = 0; c < 10; c++) {
+                    const col = isEven ? (9 - c) : c;
+                    const index = r * 10 + col + 1;
+                    let type = 'NORMAL';
+                    if (index === 100) type = 'WIN';
+                    else if ([12, 35, 62, 88].includes(index)) type = 'PORTAL';
+                    else if ([17, 45, 78, 95].includes(index)) type = 'TRAP';
+                    else if ([22, 55, 82].includes(index)) type = 'LOCK';
+                    else if ([8, 30, 50, 75].includes(index)) type = 'BOOST';
+                    else if ([25, 40, 68, 92].includes(index)) type = 'MYSTERY';
+                    else if ([5, 52, 85].includes(index)) type = 'LIFELINE';
+                    gameState.board[index] = { index, type, x: col, y: r };
+                    const cellEl = document.createElement('div');
+                    cellEl.className = 'cell'; cellEl.id = `cell-${index}`;
+                    cellEl.innerHTML = `<span class="opacity-30 absolute top-0.5 left-0.5 text-[8px]">${index}</span><span class="text-lg">${TILE_TYPES[type]?.icon || ''}</span>`;
+                    if (type !== 'NORMAL' && type !== 'WIN') cellEl.style.backgroundColor = TILE_TYPES[type].color;
+                    boardEl.appendChild(cellEl);
+                }
+            }
+        }
+
+        function startGame(mode) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            gameState.gameMode = mode;
+            const colors = ['#00f3ff', '#ff00ff', '#39ff14', '#bc13fe'];
+            const names = mode === 'bot' ? ['USER-1', 'BOT-9000'] : ['ALPHA', 'BETA', 'GAMMA', 'DELTA'];
+            const count = mode === 'bot' ? 2 : parseInt(mode);
+            gameState.players = [];
+            for (let i = 0; i < count; i++) {
+                gameState.players.push({
+                    id: i, name: names[i], color: colors[i], position: 0,
+                    isLocked: true, lives: 3, shields: 0, frozen: 0,
+                    consecutiveSixes: 0, isBot: mode === 'bot' && i === 1
+                });
+            }
+            createBoard(); renderPlayerPanels(); updatePawnPositions();
+            document.getElementById('menu-screen').classList.remove('active');
+            document.getElementById('game-screen').classList.add('active');
+            showToast("INITIATING NEXUS..."); updateActivePlayerUI(); checkBotTurn();
+        }
+
+        function renderPlayerPanels() {
+            const left = document.getElementById('players-left');
+            const right = document.getElementById('players-right-list');
+            const mobile = document.getElementById('mobile-controls');
+            left.innerHTML = ''; right.innerHTML = ''; mobile.innerHTML = '';
+            gameState.players.forEach((p, i) => {
+                left.appendChild(createPlayerCard(p));
+                mobile.appendChild(createPlayerCard(p, true));
+            });
+            // Re-distribute for desktop UI balance
+            const list = Array.from(left.children);
+            left.innerHTML = '';
+            list.forEach((c, idx) => {
+                if (idx % 2 === 0) left.appendChild(c);
+                else right.appendChild(c);
+            });
+        }
+
+        function createPlayerCard(p, isMobile = false) {
+            const div = document.createElement('div');
+            const suffix = isMobile ? '-m' : '';
+            div.className = `player-card glass-panel p-3 rounded border-l-4 ${isMobile ? 'min-w-[140px]' : 'w-full'}`;
+            div.id = `player-card-${p.id}${suffix}`;
+            div.style.borderLeftColor = p.color;
+            div.innerHTML = `
+                <div class="flex justify-between items-center mb-1">
+                    <span class="font-orbitron text-[10px] font-bold truncate">${p.name}</span>
+                    <span id="p-pos-${p.id}${suffix}" class="text-[9px] opacity-70">P:0</span>
+                </div>
+                <div class="flex gap-0.5 mb-2" id="hearts-container-${p.id}${suffix}">
+                    ${Array(3).fill(0).map((_, i) => `<span id="heart-${p.id}-${i}${suffix}" class="text-[9px] text-[var(--neon-red)]">❤️</span>`).join('')}
+                </div>
+                <div class="flex items-center justify-between">
+                    <div id="shield-count-${p.id}${suffix}" class="text-[10px] text-[var(--neon-cyan)] h-4"></div>
+                    <div id="dice-container-${p.id}${suffix}" class="dice-box w-8 h-8 border border-white/20 flex items-center justify-center font-orbitron text-lg">-</div>
+                </div>
+                <button id="roll-btn-${p.id}${suffix}" onclick="handleRoll(${p.id})" class="mt-2 w-full bg-white/10 hover:bg-white/20 py-1 text-[9px] uppercase font-bold hidden">Roll</button>
+            `;
+            return div;
+        }
+
+        function updateActivePlayerUI() {
+            gameState.players.forEach(p => {
+                const isActive = gameState.currentPlayerIndex === p.id;
+                ['', '-m'].forEach(s => {
+                    const card = document.getElementById(`player-card-${p.id}${s}`);
+                    const btn = document.getElementById(`roll-btn-${p.id}${s}`);
+                    if (card) {
+                        card.classList.toggle('active', isActive);
+                        card.classList.toggle('frozen', p.frozen > 0);
+                    }
+                    if (btn) btn.classList.toggle('hidden', !isActive || p.isBot || gameState.isMoving);
+                });
+            });
+        }
+
+        async function handleRoll(pId) {
+            if (gameState.currentPlayerIndex !== pId || gameState.isMoving) return;
+            const player = gameState.players[pId];
+            if (player.frozen > 0) {
+                player.frozen--;
+                showToast(`${player.name} RECOVERING...`, '#7dd3fc');
+                setTimeout(nextTurn, 500);
+                return;
+            }
+            gameState.isMoving = true;
+            updateActivePlayerUI();
+            const rollVal = Math.floor(Math.random() * 6) + 1;
+            playSound('roll');
+            for(let i=0; i<10; i++) {
+                const rand = Math.floor(Math.random() * 6) + 1;
+                ['', '-m'].forEach(s => {
+                    const b = document.getElementById(`dice-container-${pId}${s}`);
+                    if (b) { b.innerText = rand; b.classList.add('dice-roll'); }
+                });
+                await new Promise(r => setTimeout(r, 60));
+            }
+            ['', '-m'].forEach(s => {
+                const b = document.getElementById(`dice-container-${pId}${s}`);
+                if (b) { b.innerText = rollVal; b.classList.remove('dice-roll'); }
+            });
+            await processMove(player, rollVal);
+        }
+
+        async function processMove(player, dice) {
+            if (player.isLocked) {
+                if (dice === 1) {
+                    player.isLocked = false; player.position = 1;
+                    playSound('unlock'); showToast("ENTRY GRANTED", player.color);
+                    await updatePawnPositions();
+                    gameState.isMoving = false; nextTurn();
+                } else {
+                    showToast("ENTRY DENIED: ROLL 1", "#777");
+                    gameState.isMoving = false; nextTurn();
+                }
+                return;
+            }
+            let target = player.position + dice;
+            if (target > 100) {
+                showToast("NODE OVERFLOW: STAYING");
+                gameState.isMoving = false; nextTurn(); return;
+            }
+            for (let i = player.position + 1; i <= target; i++) {
+                player.position = i; playSound('step'); await updatePawnPositions();
+                await new Promise(r => setTimeout(r, 180));
+            }
+            await handleTileEffect(player, dice);
+        }
+
+        async function handleTileEffect(player, dice) {
+            const tile = gameState.board[player.position];
+            if (player.position === 100) { winGame(player); return; }
+            
+            switch(tile.type) {
+                case 'PORTAL':
+                    playSound('portal');
+                    player.position = Math.max(1, Math.min(99, player.position + (Math.random() > 0.5 ? 10 : -10)));
+                    showToast("PORTAL BREACHED"); await updatePawnPositions();
+                    break;
+                case 'TRAP':
+                    if (player.shields > 0) { player.shields--; showToast("SHIELD ABSORBED TRAP"); }
+                    else {
+                        player.lives--; playSound('trap');
+                        if (player.lives <= 0) {
+                            showToast("CORE CRITICAL: RESET", "var(--neon-red)");
+                            player.position = 1; player.lives = 3;
+                        } else showToast("SYSTEM DAMAGE: -1 LIFE", "var(--neon-red)");
+                    }
+                    updatePlayerStatsUI(player); await updatePawnPositions();
+                    break;
+                case 'LOCK':
+                    if (player.shields > 0) { player.shields--; showToast("SHIELD BLOCKED LOCKOUT"); }
+                    else { showToast("LOCKOUT ENFORCED"); player.position = 0; player.isLocked = true; }
+                    updatePlayerStatsUI(player); await updatePawnPositions();
+                    break;
+                case 'BOOST':
+                    showToast("NITRO OVERDRIVE", "var(--neon-green)");
+                    for(let i=0; i<4; i++) {
+                        if(player.position < 99) { player.position++; await updatePawnPositions(); await new Promise(r => setTimeout(r, 60)); }
+                    }
+                    break;
+                case 'MYSTERY':
+                    const r = Math.random();
+                    if (r < 0.3) { player.shields++; showToast("MYSTERY: SHIELD UP"); }
+                    else if (r < 0.6) { 
+                        showToast("MYSTERY: EMP DISCHARGED"); 
+                        gameState.players.forEach(p => { if(p.id !== player.id) p.frozen = 1; });
+                    }
+                    else { showToast("MYSTERY: GLITCHED -3"); player.position = Math.max(1, player.position - 3); }
+                    updatePlayerStatsUI(player); await updatePawnPositions();
+                    break;
+                case 'LIFELINE':
+                    player.shields++; showToast("SHIELD ACQUIRED");
+                    updatePlayerStatsUI(player);
+                    break;
+            }
+
+            if (dice === 6) {
+                player.consecutiveSixes++;
+                if (player.consecutiveSixes === 3) {
+                    showToast("OVERHEAT: RESET", "var(--neon-red)");
+                    player.position = 1; player.consecutiveSixes = 0;
+                    await updatePawnPositions(); gameState.isMoving = false; nextTurn();
+                } else {
+                    showToast("BONUS TURN", "var(--neon-cyan)");
+                    gameState.isMoving = false; updateActivePlayerUI(); checkBotTurn();
+                }
+            } else {
+                player.consecutiveSixes = 0; gameState.isMoving = false; nextTurn();
+            }
+        }
+
+        function nextTurn() {
+            if (document.getElementById('win-screen').classList.contains('active')) return;
+            gameState.currentPlayerIndex = (gameState.currentPlayerIndex + 1) % gameState.players.length;
+            updateActivePlayerUI(); checkBotTurn();
+        }
+
+        function checkBotTurn() {
+            const p = gameState.players[gameState.currentPlayerIndex];
+            if (p && p.isBot && !gameState.isMoving) {
+                setTimeout(() => { if(!gameState.isMoving) handleRoll(p.id); }, 1000);
+            }
+        }
+
+        function updatePawnPositions() {
+            const layer = document.getElementById('pawns-layer');
+            const board = document.getElementById('board');
+            if(!board) return;
+            const bRect = board.getBoundingClientRect();
+
+            gameState.players.forEach(p => {
+                let pawn = document.getElementById(`pawn-${p.id}`);
+                if (!pawn) {
+                    pawn = document.createElement('div');
+                    pawn.id = `pawn-${p.id}`; pawn.className = 'pawn';
+                    pawn.style.color = p.color; layer.appendChild(pawn);
+                }
+                const pos = Math.max(1, p.position);
+                const cell = document.getElementById(`cell-${pos}`);
+                if (cell) {
+                    const cRect = cell.getBoundingClientRect();
+                    const ox = (p.id % 2 === 0 ? -4 : 4);
+                    const oy = (p.id < 2 ? -4 : 4);
+                    pawn.style.left = (cRect.left - bRect.left + cRect.width/2 - 9 + ox) + 'px';
+                    pawn.style.top = (cRect.top - bRect.top + cRect.height/2 - 9 + oy) + 'px';
+                    pawn.style.opacity = p.position === 0 ? '0.4' : '1';
+                }
+                ['', '-m'].forEach(s => {
+                    const el = document.getElementById(`p-pos-${p.id}${s}`);
+                    if (el) el.innerText = `P:${p.position}`;
+                });
+            });
+        }
+
+        function updatePlayerStatsUI(p) {
+            ['', '-m'].forEach(s => {
+                const sc = document.getElementById(`shield-count-${p.id}${s}`);
+                if(sc) sc.innerText = '🛡️'.repeat(p.shields);
+                for(let i=0; i<3; i++) {
+                    const h = document.getElementById(`heart-${p.id}-${i}${s}`);
+                    if(h) h.style.opacity = i < p.lives ? '1' : '0.1';
+                }
+            });
+        }
+
+        function winGame(player) {
+            const win = document.getElementById('win-screen');
+            const name = document.getElementById('winner-name');
+            name.innerText = player.name; name.style.color = player.color;
+            win.classList.add('active');
+        }
+        window.addEventListener('contextmenu', e => e.preventDefault());
+    </script>
+</body>
+</html>
